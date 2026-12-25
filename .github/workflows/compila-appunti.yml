@@ -1,0 +1,81 @@
+name: Compila appunti Typst
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "Ricompila tutti gli appunti Typst"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: compila-appunti
+  cancel-in-progress: false
+
+jobs:
+  compila:
+    name: Compila e committa i PDF
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Installa Typst
+        env:
+          TYPST_VERSION: "0.14.2"
+        run: |
+          curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" -o /tmp/typst.tar.xz
+          mkdir -p /tmp/typst-bin
+          tar -xJf /tmp/typst.tar.xz -C /tmp/typst-bin --strip-components=1
+          sudo install -m 0755 /tmp/typst-bin/typst /usr/local/bin/typst
+          typst --version
+
+      - name: Compila solo gli appunti Typst necessari
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.force_all }}" = "true" ]; then
+              python3 scripts/typst_compile.py --write --all
+            else
+              python3 scripts/typst_compile.py --write
+            fi
+          else
+            python3 scripts/typst_compile.py --write \
+              --base "${{ github.event.before }}" \
+              --head "${{ github.event.after }}"
+          fi
+
+      - name: Committa i PDF aggiornati
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- appunti
+          if git diff --cached --quiet; then
+            echo "Nessun PDF aggiornato da committare."
+            exit 0
+          fi
+          git commit -m "chore: compila appunti Typst [skip ci]"
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Avvia la rigenerazione del sito
+        env:
+          TOKEN: ${{ secrets.APPUNTI_TOKEN }}
+          SITE_REPOSITORY: ${{ vars.SITE_REPOSITORY }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$SITE_REPOSITORY" ]; then
+            echo "::error::Imposta il secret APPUNTI_TOKEN e la variabile SITE_REPOSITORY (es. utente/sito)."
+            exit 1
+          fi
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${SITE_REPOSITORY}/dispatches" \
+            -d '{"event_type":"appunti-aggiornati"}'

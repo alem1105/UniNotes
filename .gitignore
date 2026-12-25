@@ -1,2 +1,5 @@
+appunti/README.md
+_build/
+__pycache__/
+*.pyc
 .DS_Store
-.obsidian

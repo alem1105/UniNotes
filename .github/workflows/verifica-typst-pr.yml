@@ -1,0 +1,49 @@
+name: Verifica Typst (PR)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verifica-typst-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verifica:
+    name: Verifica .typ
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Installa Typst
+        env:
+          TYPST_VERSION: "0.14.2"
+        run: |
+          curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" -o /tmp/typst.tar.xz
+          mkdir -p /tmp/typst-bin
+          tar -xJf /tmp/typst.tar.xz -C /tmp/typst-bin --strip-components=1
+          sudo install -m 0755 /tmp/typst-bin/typst /usr/local/bin/typst
+          typst --version
+
+      - name: Compila in verifica
+        run: |
+          BASE="$(git merge-base "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          python3 scripts/typst_compile.py --check \
+            --base "$BASE" \
+            --head "${{ github.event.pull_request.head.sha }}"
+
+      - name: Carica i PDF compilati
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pdf-compilati-pr-${{ github.event.pull_request.number }}
+          path: _build/typst
+          if-no-files-found: ignore
+          retention-days: 14
