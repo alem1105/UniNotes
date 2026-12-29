@@ -29,7 +29,7 @@ jobs:
 
       - name: Installa Typst
         env:
-          TYPST_VERSION: "0.14.2"
+          TYPST_VERSION: "0.15.0"
         run: |
           curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" -o /tmp/typst.tar.xz
           mkdir -p /tmp/typst-bin
