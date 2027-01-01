@@ -5,8 +5,13 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      targets:
+        description: "File o cartelle da compilare (separati da virgola; es. appunti/Triennale/Terzo Anno/Automi)"
+        required: false
+        type: string
+        default: ""
       force_all:
-        description: "Ricompila tutti gli appunti Typst"
+        description: "Compila tutti gli entrypoint Typst (usare solo se richiesto)"
         type: boolean
         default: false
 
@@ -29,7 +34,7 @@ jobs:
 
       - name: Installa Typst
         env:
-          TYPST_VERSION: "0.15.0"
+          TYPST_VERSION: "0.14.2"
         run: |
           curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" -o /tmp/typst.tar.xz
           mkdir -p /tmp/typst-bin
@@ -38,12 +43,21 @@ jobs:
           typst --version
 
       - name: Compila solo gli appunti Typst necessari
+        env:
+          TARGETS: ${{ inputs.targets }}
+          FORCE_ALL: ${{ inputs.force_all }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.force_all }}" = "true" ]; then
+            if [ "$FORCE_ALL" = "true" ] && [ -n "$TARGETS" ]; then
+              echo "::error::Scegli targets oppure force_all, non entrambi."
+              exit 1
+            fi
+            if [ "$FORCE_ALL" = "true" ]; then
               python3 scripts/typst_compile.py --write --all
+            elif [ -n "$TARGETS" ]; then
+              python3 scripts/typst_compile.py --write --targets "$TARGETS"
             else
-              python3 scripts/typst_compile.py --write
+              echo "Nessun target richiesto: salto la compilazione Typst."
             fi
           else
             python3 scripts/typst_compile.py --write \
