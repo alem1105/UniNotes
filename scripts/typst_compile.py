@@ -4,13 +4,16 @@
 Esempi:
   python3 scripts/typst_compile.py --check --base <base> --head <head>
   python3 scripts/typst_compile.py --write --base <base> --head <head>
+  python3 scripts/typst_compile.py --write --targets "appunti/Triennale/Terzo Anno/Automi"
   python3 scripts/typst_compile.py --write --all
 
 Modalità:
 - `--check` (default): compila in `_build/typst/` senza toccare il repository
 - `--write`: aggiorna i PDF accanto ai rispettivi `.typ` e rimuove i PDF orfani
 
-Senza `--base/--head` e senza `--all` compila solo gli entrypoint privi di PDF.
+Senza `--base/--head`, `--targets` e `--all` compila solo gli entrypoint privi di PDF.
+Con `--base/--head` compila solo gli entrypoint toccati dalle modifiche; se l'intervallo
+Git non è disponibile non ricompila nulla (invece di forzare tutti i PDF).
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from typst_changes import BuildPlan, default_root, make_plan
+from typst_changes import BuildPlan, TargetError, default_root, make_plan
 
 
 def append_summary(lines: list[str]) -> None:
@@ -49,6 +52,11 @@ def write_summary(
     lines.append(f"- PDF rimossi: {len(removed)}")
     lines.append(f"- Errori: {len(failures)}")
     lines.append("")
+    if plan.warnings:
+        lines.append("**Avvisi**")
+        for warning in plan.warnings:
+            lines.append(f"- {warning}")
+        lines.append("")
     if compiled:
         lines.append("**Compilati**")
         for rel, reason in compiled:
@@ -132,6 +140,14 @@ def main() -> int:
     parser.add_argument("--head", help="commit/ref di arrivo (incluso)")
     parser.add_argument("--all", action="store_true", help="ricompila tutti gli entrypoint")
     parser.add_argument(
+        "--targets",
+        action="append",
+        help=(
+            "file .typ/.pdf, cartella corso o elenco separato da virgole da compilare "
+            "(ripetibile; es. --targets \"appunti/Triennale/Terzo Anno/Automi\")"
+        ),
+    )
+    parser.add_argument(
         "--out-dir",
         default="_build/typst",
         help="cartella di output in modalità --check (default: _build/typst)",
@@ -146,7 +162,17 @@ def main() -> int:
 
     root = args.root.resolve()
     mode = "write" if args.write else "check"
-    plan = make_plan(root, base=args.base, head=args.head, force_all=args.all)
+    try:
+        plan = make_plan(
+            root,
+            base=args.base,
+            head=args.head,
+            force_all=args.all,
+            targets=args.targets,
+        )
+    except TargetError as exc:
+        print(f"Errore nella selezione dei file: {exc}", file=sys.stderr)
+        return 2
 
     out_dir = Path(args.out_dir)
     if not out_dir.is_absolute():
